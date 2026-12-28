@@ -1,11 +1,12 @@
 // prove: drive the waitlist app as a fresh visitor, record checks, write a signed receipt.
 // Verdicts: PASS (exit 0), FAIL (exit 1), ERROR = can't tell (exit 2).
 // Key: every run and every verify takes --key-file <path> (a 0600 file). PROOF_LAB_KEY in the environment is refused.
-// Verify: node src/prove.js --verify --key-file <path> [--receipts <dir>] [--expect-head <hash>]  (0 intact, 1 tampered, 2 cannot verify)
+// Verify: node src/prove.js --verify --key-file <path> [--receipts <dir>] [--expect-head <hash>] [--require-harness <commit>]  (0 intact, 1 tampered, 2 cannot verify)
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { runCli } from "./cli.js";
+import { harnessState } from "./harness.js";
 import { safeLine, scrubReceipt, scrubText, writeScrubbedReceipt } from "./receipt-scrub.js";
 import { isMainModule } from "./spec/util.js";
 import { startApp } from "./server.js";
@@ -45,6 +46,7 @@ export async function prove({ url, bug, receiptsDir = DEFAULT_RECEIPTS, key = si
     app: url ?? null,
     bug: bug ?? null,
     revision: null,
+    harness: harnessState(),
     at: fixedStamp(),
     checks: [],
     pageErrors: [],
@@ -145,10 +147,10 @@ export async function prove({ url, bug, receiptsDir = DEFAULT_RECEIPTS, key = si
 }
 
 // verifyReceipts returns the exit code: 0 intact, 1 tampered, unsigned or not the expected head, 2 cannot verify.
-export async function verifyReceipts({ receiptsDir = DEFAULT_RECEIPTS, key, expectHead = "" } = {}) {
+export async function verifyReceipts({ receiptsDir = DEFAULT_RECEIPTS, key, expectHead = "", requireHarness = "" } = {}) {
   let result;
   try {
-    result = await verifyChain(receiptsDir, key);
+    result = await verifyChain(receiptsDir, key, { requireHarness });
   } catch (error) {
     console.error(`cannot verify: ${safeLine(error)}`);
     return 2;
@@ -187,7 +189,20 @@ if (isMainModule(import.meta.url)) {
     }
     const key = await signingKeyFromFile(flag("--key-file"));
     const receiptsDir = flag("--receipts") ?? DEFAULT_RECEIPTS;
-    if (args.includes("--verify")) return verifyReceipts({ receiptsDir, key, expectHead: flag("--expect-head") });
+    if (args.includes("--verify")) {
+      // A check that was asked for must not be skipped: a missing value, or the --name=value form this parser does not
+      // read, would otherwise print VALID without having made it.
+      const asked = name => args.some(arg => arg === name || arg.startsWith(`${name}=`));
+      const requireHarness = flag("--require-harness") ?? "";
+      if (asked("--require-harness") && !/^[0-9a-f]{40}$/.test(requireHarness)) {
+        throw new Error("--require-harness takes a full 40-character commit hash, as a separate argument");
+      }
+      const expectHead = flag("--expect-head") ?? "";
+      if (asked("--expect-head") && expectHead === "") {
+        throw new Error("--expect-head takes a hash, as a separate argument");
+      }
+      return verifyReceipts({ receiptsDir, key, expectHead, requireHarness });
+    }
     const receipt = await prove({ url: flag("--url"), bug: flag("--bug"), receiptsDir, key });
     console.log(JSON.stringify(receipt, null, 2));
     return receipt.verdict === "PASS" ? 0 : receipt.verdict === "FAIL" ? 1 : 2;

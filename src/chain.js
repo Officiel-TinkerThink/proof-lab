@@ -88,7 +88,8 @@ export function canonicalBody(receipt) {
 
 // Stored fields in the order the Go struct writes them. A file is valid only if it is exactly these fields, in this order.
 // Node-driver receipts add spec, totals and evidence; a receipt without them (the Go driver's, or prove.js's) still verifies.
-const STORED_FIELDS = ["verdict", "app", "bug", "spec", "revision", "at", "totals", "checks", "review", "evidence", "pageErrors", "screenshot", "error", "next", "keyId", "prevHash", "hash", "mac"];
+// "harness" ({ commit, dirty }, see harness.js) is absent from older receipts, which still verify.
+const STORED_FIELDS = ["verdict", "app", "bug", "spec", "revision", "harness", "at", "totals", "checks", "review", "evidence", "pageErrors", "screenshot", "error", "next", "keyId", "prevHash", "hash", "mac"];
 
 // Receipt file body: two-space indent and the same escapes as canonicalBody, so Node and Go write identical bytes.
 export function fileBody(receipt) {
@@ -473,7 +474,7 @@ async function evidenceIssue(dir, receipt) {
 // Checks every receipt in name order: body hashes to its hash, prevHash links to the one before, the MAC verifies, and
 // any evidence file it names still matches. Returns problems (one per bad receipt), the number of receipts checked, and
 // the evidence files that are gone. A read error on a receipt throws: nothing can be said.
-export async function verifyChain(dir, key) {
+export async function verifyChain(dir, key, { requireHarness = "" } = {}) {
   const files = await receiptFiles(dir);
   if (files.length === 0) throw new Error("no receipts in the receipts directory");
   const problems = [];
@@ -506,7 +507,13 @@ export async function verifyChain(dir, key) {
     } else if (!macEqual(signBody(body, key), receipt.mac)) {
       problems.push(`${name}: signature is missing or does not verify with this key`);
     } else {
-      // The receipt itself is sound, so its evidence reference is signed and can be trusted: check the file it names.
+      // The receipt itself is sound, so its harness and evidence reference are signed and can be trusted.
+      const { harness } = receipt;
+      if (requireHarness && (harness?.commit !== requireHarness || harness?.dirty !== false)) {
+        const recorded = harness ? `${harness.commit}${harness.dirty === false ? "" : " with uncommitted changes"}` : "no harness";
+        problems.push(`${name}: not produced by a clean harness at ${requireHarness} (it records ${recorded})`);
+      }
+      // Check the evidence file it names.
       const issue = await evidenceIssue(dir, receipt);
       if (issue?.problem) problems.push(`${name}: ${issue.problem}`);
       else if (issue?.missing) missingEvidence.push(issue.missing);

@@ -7,10 +7,32 @@ no further changes, and its uncommitted working-tree changes are not part of any
 
 ```
 node src/prove.js --key-file <path> [--url <http://...>] [--bug <name>] [--receipts <dir>]
-node src/prove.js --verify --key-file <path> [--receipts <dir>] [--expect-head <hash>]
+node src/prove.js --verify --key-file <path> [--receipts <dir>] [--expect-head <hash>] [--require-harness <commit>]
 ```
 
 Exit codes: run 0 PASS, 1 FAIL, 2 ERROR (cannot tell). Verify 0 intact, 1 tampered or unsigned, 2 cannot verify.
+
+## Cleanup
+
+- `node src/lab.js prune` deletes screenshots and evidence files older than 5 days (`--older-than <days>`, `--dry-run`).
+  Receipts stay, so the chain still verifies; `doctor` reports the evidence as pruned.
+- With `PROOF_LAB_KEEP_DAYS=<days>` set, `run` does the same after its runs.
+- `prune --all` deletes every file the lab wrote, receipts included; the next run starts a new chain.
+- Evidence behind a release sign-off is copied elsewhere first; the retention period is a QMS decision.
+
+## Harness
+
+- Every receipt records, inside the signed body, which proof-lab code produced it: `harness: { commit, dirty }`
+  (`src/harness.js`). `dirty` is true when the checkout had uncommitted or untracked files; a checkout git cannot read is
+  `unknown` and dirty.
+- `--verify --require-harness <commit>` fails every receipt that was not produced by a clean checkout at that commit,
+  including older receipts with no `harness` field. Point it at a receipts directory made for that gate.
+- A run is not restricted by how it is started. Whether it counts is decided when it is verified.
+- Limit: `dirty` is what `git status` reports. It does not cover ignored paths (`node_modules/`) or files marked
+  `assume-unchanged` or `skip-worktree`. A gate installs dependencies afresh (`npm ci`), never from a shared cache of
+  `node_modules`.
+- Limit: the code reports on itself, and whoever can read the key can sign anything. Evidence that must be independent
+  of its author is produced in CI, from a clean pinned checkout, with a key the author cannot read.
 
 ## Key
 
