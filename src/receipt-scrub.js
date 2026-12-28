@@ -8,7 +8,7 @@ import { firstLine } from "./spec/util.js";
 
 // Fields that are the run's own bookkeeping, not page or spec text; the scrub leaves them alone.
 // "spec" is the run's identity (name scrubbed, hash appended by specLabel): scrubbing it again could swallow the hash.
-const RECEIPT_BOOKKEEPING = ["spec", "at", "verdict"];
+const RECEIPT_BOOKKEEPING = ["spec", "at", "verdict", "harness"]; // harness: a commit hash, not a token
 const scrubbed = new WeakSet();
 
 // Step 1, the scrub point: every field of the receipt, whichever code path produced its text, before it is written.

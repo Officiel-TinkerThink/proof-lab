@@ -11,6 +11,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REVISION_HEADER, startApp } from "./server.js";
 import { fixedStamp, signingKeyFromFile } from "./chain.js";
+import { harnessState } from "./harness.js";
+import { KEEP_DAYS_ENV, parseDays, prune } from "./prune.js";
 import { clipValue, evidenceText, hideAddressText, hideQuery, hideTokenSegments, isSensitiveStep, maskValue, redactClip, redactSecrets, scrubRecord, specLabel, scrubValue, summarize, summarizePageErrors, summarizeReviews } from "./spec/evidence.js";
 import { absentWaitMs, withExpectations } from "./spec/expect.js";
 import { describeMatches, describeTarget, hasTarget } from "./spec/locate.js";
@@ -174,7 +176,7 @@ async function revisionDrift(seen) {
 // An invalid spec returns ERROR and writes nothing.
 export async function runSpec({ specPath, key, receiptsDir = DEFAULT_RECEIPTS, pool = null } = {}) {
   const receipt = {
-    verdict: "ERROR", app: null, bug: null, spec: null, revision: null, at: fixedStamp(),
+    verdict: "ERROR", app: null, bug: null, spec: null, revision: null, harness: harnessState(), at: fixedStamp(),
     totals: null, checks: [], review: { total: 0, items: [] }, evidence: null, pageErrors: [], screenshot: null, error: null, next: [],
   };
   const refuse = raw => {
@@ -548,7 +550,12 @@ export async function main(args) {
   const jobs = parseJobs(values.jobs, maxJobs());
   const shareBrowser = parseShareBrowser(values["share-browser"]);
   const key = await signingKeyFromFile(values["key-file"]);
-  const receipts = await runSpecs(specPaths, { key, receiptsDir: values.receipts ?? DEFAULT_RECEIPTS, jobs, shareBrowser });
+  const receiptsDir = values.receipts ?? DEFAULT_RECEIPTS;
+  const keep = process.env[KEEP_DAYS_ENV];
+  const keepDays = keep ? parseDays(keep, KEEP_DAYS_ENV) : null; // checked before the runs, so a typed mistake costs no run
+  const receipts = await runSpecs(specPaths, { key, receiptsDir, jobs, shareBrowser });
+  // Cleanup never changes a verdict: a failure is said on stderr and the runs stand.
+  if (keepDays !== null) await prune({ dir: receiptsDir, days: keepDays }).catch(error => console.error(`old files were not pruned: ${safeLine(error)}`));
   if (receipts.length === 1) {
     if (values.json) console.log(JSON.stringify(asJson(receipts[0]), null, 2));
     else printReceipt(receipts[0], "(no spec)");
